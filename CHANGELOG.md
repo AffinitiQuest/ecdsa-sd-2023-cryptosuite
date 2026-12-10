@@ -1,5 +1,21 @@
 # @digitalbazaar/ecdsa-sd-2023-cryptosuite Changelog
 
+## 3.5.0 - 2026-xx-xx
+
+### Added
+- Support P-384 issuer keys, per the ECDSA-SD cryptosuite table of Data
+  Integrity ECDSA Cryptosuites v1.1. The curve of the issuer's key selects the
+  hash used throughout: SHA-384 for P-384 (SHA-256 for P-256) for the proof
+  and mandatory hashes, RDFC-1.0, and the HMAC that randomizes blank node
+  identifiers, whose key is the length of the digest (48 bytes for P-384). The
+  proof-scoped key pair is generated on the curve of the issuer's key.
+- Verifiers tell the curve of a proof from the length of its proof-scoped
+  public key, and reject a proof whose proof-scoped key is not on the curve of
+  the verification method.
+
+### Changed
+- `requiredAlgorithm` is now `['P-256', 'P-384']`. P-256 proofs are unchanged.
+
 ## 3.4.1 - 2024-08-26
 
 ### Fixed
