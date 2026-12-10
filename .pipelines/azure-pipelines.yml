@@ -1,0 +1,86 @@
+# CI pipeline for @aq/ecdsa-sd-2023-cryptosuite
+#
+# Publishes this fork of @digitalbazaar/ecdsa-sd-2023-cryptosuite to the AffinitiQuest feed (affinitiquest-dev) as
+# @aq/ecdsa-sd-2023-cryptosuite.
+#
+# The fork adds P-384 issuer keys (Data Integrity ECDSA Cryptosuites v1.1: SHA-384 throughout, 48-byte HMAC key,
+# P-384 proof-scoped key). It is renamed to @aq/ecdsa-sd-2023-cryptosuite, so that it does not mix with the public
+# @digitalbazaar/ecdsa-sd-2023-cryptosuite, which the feed proxies from npmjs. A consumer maps it in with an npm alias
+# (on a direct dependency) or override (on a transitive one):
+#
+#   "@digitalbazaar/ecdsa-sd-2023-cryptosuite": "npm:@aq/ecdsa-sd-2023-cryptosuite@<version>"
+#
+# The rename is done on the packed package only, so the source keeps the upstream name.
+variables:
+  # The next version of upstream @digitalbazaar/ecdsa-sd-2023-cryptosuite with this change: bump it when this branch
+  # takes in a new upstream release
+  baseVersion: 3.5.0
+  build: $[counter(variables['baseVersion'], 1)]
+  semVersion: $(baseVersion)-aq.$(build)
+  # Node.js 22, the oldest Node.js realtime supports (engines >=22). It is named nodeVersion, not node_version_spec,
+  # so that it can't be confused with, or silently override, the AffinitiQuest variable group's value if the group is
+  # ever linked to this pipeline.
+  nodeVersion: 22.x
+  # The dist-tag, as `npm publish --tag $(tag)` in the other AffinitiQuest pipelines. npm needs one for a prerelease
+  # version.
+  tag: latest
+
+name: $(baseVersion)-aq.$(build)
+
+trigger:
+  branches:
+    include:
+      - aq-release
+
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - task: UseNode@1
+    inputs:
+      version: $(nodeVersion)
+    displayName: 'Install Node.js'
+
+  # Upstream keeps no lockfile (.npmrc: package-lock=false), as its own CI does
+  - script: npm install
+    displayName: 'npm install'
+
+  # Lint and unit tests gate the publish, as upstream CI runs them: a failure fails the step, which skips the
+  # publish below. mocha-junit-reporter is installed for this run only, for the Tests tab.
+  - script: |
+      set -euo pipefail
+      npm run lint
+      npm install --no-save mocha-junit-reporter
+      MOCHA_FILE=.test_results/test-results.xml REPORTER=mocha-junit-reporter npm run test-node
+    displayName: 'Lint and unit tests'
+
+  # Publish results even when tests fail, so the failures show in the Tests tab
+  - task: PublishTestResults@2
+    displayName: 'Publish Test Results'
+    condition: succeededOrFailed()
+    inputs:
+      testResultsFormat: 'JUnit'
+      testResultsFiles: '$(Build.SourcesDirectory)/.test_results/test-results.xml'
+      failTaskOnFailedTests: true
+      failTaskOnMissingResultsFile: true
+
+  - script: |
+      set -euo pipefail
+      npm pack --pack-destination "$(Build.ArtifactStagingDirectory)"
+      cd "$(Build.ArtifactStagingDirectory)"
+      tar -xzf digitalbazaar-ecdsa-sd-2023-cryptosuite-*.tgz
+      cd package
+      npm pkg set name=@aq/ecdsa-sd-2023-cryptosuite version=$(semVersion)
+      cp "$(Build.SourcesDirectory)/.pipelines/affinitiquest-feed.npmrc" .npmrc
+      cat package.json
+    displayName: 'Pack @aq/ecdsa-sd-2023-cryptosuite $(semVersion)'
+
+  - task: npmAuthenticate@0
+    inputs:
+      workingFile: $(Build.ArtifactStagingDirectory)/package/.npmrc
+
+  - script: npm publish --tag $(tag)
+    workingDirectory: $(Build.ArtifactStagingDirectory)/package
+    displayName: 'Publish @aq/ecdsa-sd-2023-cryptosuite $(semVersion)'
